@@ -101,6 +101,23 @@ jobs:
           path: ${{ matrix.path }}
           if-no-files-found: error
 
+      - name: Pack Windows portable
+        if: matrix.name == 'Windows'
+        shell: pwsh
+        run: |
+          $rel = "src-tauri/target/x86_64-pc-windows-msvc/release"
+          New-Item -ItemType Directory -Force portable | Out-Null
+          Copy-Item "$rel/multi-agent-account-manager.exe" portable/
+          $sb = @("$rel/sing-box.exe", "src-tauri/binaries/sing-box-x86_64-pc-windows-msvc.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $sb) { throw "sing-box binary not found in release dir or src-tauri/binaries" }
+          Copy-Item $sb portable/sing-box.exe
+      - uses: actions/upload-artifact@v7
+        if: matrix.name == 'Windows'
+        with:
+          name: windows-portable
+          path: portable/
+          if-no-files-found: error
+
   android:
     name: Android
     runs-on: ubuntu-24.04
@@ -283,13 +300,6 @@ jobs:
           cp "$android_apk" "$pub_dir/account-manager-android-universal-release.apk"
           cp "$ios_ipa" "$pub_dir/account-manager-ios-unsigned.ipa"
 
-          if [ ! -f browser-extension/manifest.json ]; then
-            echo "Missing browser-extension/manifest.json" >&2
-            exit 1
-          fi
-          zip -r "$pub_dir/account-manager-browser-extension.zip" browser-extension \
-            -x '*.DS_Store' '*__MACOSX*' '*.map'
-
           cfg_version=$(jq -r '.version' src-tauri/tauri.conf.json)
           if [ "${{ github.ref_type }}" = "tag" ]; then
             tag="${GITHUB_REF_NAME}"
@@ -381,7 +391,6 @@ jobs:
             "$pub_dir/account-manager-windows-x64-setup.exe"
             "$pub_dir/account-manager-android-universal-release.apk"
             "$pub_dir/account-manager-ios-unsigned.ipa"
-            "$pub_dir/account-manager-browser-extension.zip"
             "$pub_dir/latest.json"
           )
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then

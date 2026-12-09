@@ -430,6 +430,27 @@ pub fn host_matches(host: &str, domain: &str) -> bool {
   host.to_ascii_lowercase().ends_with(&suffix)
 }
 
+/// Whether a cookie stored for `cookie_domain` is relevant to `host`: the
+/// cookie domain may be the host itself, a subdomain of the host, or a
+/// parent domain of the host (RFC 6265 domain-match in either direction).
+/// The parent direction is not optional: SSO session cookies commonly live
+/// on a parent domain (Google sign-in cookies sit on ".google.com" while
+/// the service hosts are "gemini.google.com" / "accounts.google.com"), and
+/// a one-directional check silently drops them. The parent direction
+/// requires the cookie domain to contain a dot, so a bare suffix such as
+/// "com" can never match.
+pub fn cookie_domain_relevant(cookie_domain: &str, host: &str) -> bool {
+  let cookie = cookie_domain
+    .trim()
+    .trim_start_matches('.')
+    .to_ascii_lowercase();
+  let host = host.trim().trim_start_matches('.').to_ascii_lowercase();
+  if cookie.is_empty() || host.is_empty() {
+    return false;
+  }
+  host_matches(&cookie, &host) || (cookie.contains('.') && host_matches(&host, &cookie))
+}
+
 pub(crate) const EMBEDDED_WIDGET_HOSTS: &[&str] = &[
   "challenges.cloudflare.com",
   "turnstile.cloudflare.com",
