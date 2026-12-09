@@ -61,20 +61,6 @@ jobs:
       - name: Fetch sing-box sidecar binaries
         run: node scripts/fetch-sing-box.mjs --targets ${{ matrix.targets }}
       - run: npm run tauri -- build ${{ matrix.build }} --config src-tauri/tauri.desktop.conf.json --ci
-      - name: Pack Windows portable
-        if: matrix.name == 'Windows'
-        shell: pwsh
-        run: |
-          $rel = "src-tauri/target/x86_64-pc-windows-msvc/release"
-          New-Item -ItemType Directory -Force portable | Out-Null
-          Copy-Item "$rel/multi-agent-account-manager.exe" portable/
-          Copy-Item "$rel/sing-box-x86_64-pc-windows-msvc.exe" portable/sing-box.exe
-      - uses: actions/upload-artifact@v7
-        if: matrix.name == 'Windows'
-        with:
-          name: windows-portable
-          path: portable/
-          if-no-files-found: error
       - name: Pack macOS DMG and update archive
         if: matrix.name == 'macOS'
         run: |
@@ -113,6 +99,23 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.path }}
+          if-no-files-found: error
+
+      - name: Pack Windows portable
+        if: matrix.name == 'Windows'
+        shell: pwsh
+        run: |
+          $rel = "src-tauri/target/x86_64-pc-windows-msvc/release"
+          New-Item -ItemType Directory -Force portable | Out-Null
+          Copy-Item "$rel/multi-agent-account-manager.exe" portable/
+          $sb = @("$rel/sing-box.exe", "src-tauri/binaries/sing-box-x86_64-pc-windows-msvc.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $sb) { throw "sing-box binary not found in release dir or src-tauri/binaries" }
+          Copy-Item $sb portable/sing-box.exe
+      - uses: actions/upload-artifact@v7
+        if: matrix.name == 'Windows'
+        with:
+          name: windows-portable
+          path: portable/
           if-no-files-found: error
 
   android:
