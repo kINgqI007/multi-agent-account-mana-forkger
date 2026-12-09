@@ -7757,7 +7757,7 @@ impl SessionManager {
             || (!allowed_hosts.is_empty()
               && !allowed_hosts
                 .iter()
-                .any(|allowed| crate::providers::host_matches(bare_domain, allowed)))
+                .any(|allowed| crate::providers::cookie_domain_relevant(bare_domain, allowed)))
           {
             return;
           }

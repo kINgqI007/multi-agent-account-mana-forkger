@@ -1645,7 +1645,7 @@ pub async fn read_macos_cookie_specs_for_hosts(
             || (!allowed_hosts.is_empty()
               && !allowed_hosts
                 .iter()
-                .any(|allowed| crate::providers::host_matches(&domain_norm, allowed)))
+                .any(|allowed| crate::providers::cookie_domain_relevant(&domain_norm, allowed)))
           {
             continue;
           }
@@ -1836,10 +1836,10 @@ fn push_validated_imported_cookie(
     .unwrap_or_else(|| default_clean.clone());
   let check_host = domain.trim_start_matches('.');
   if check_host.is_empty()
-    || (!crate::providers::host_matches(check_host, &default_clean)
+    || (!crate::providers::cookie_domain_relevant(check_host, &default_clean)
       && !allowed_hosts
         .iter()
-        .any(|allowed| crate::providers::host_matches(check_host, allowed)))
+        .any(|allowed| crate::providers::cookie_domain_relevant(check_host, allowed)))
   {
     return;
   }
@@ -4039,5 +4039,45 @@ mod tests {
     for bad_code in [403, 407, 429, 451, 500, 502, 503, 504] {
       assert!(classify_proxy_probe_status(bad_code).is_err(), "expected {bad_code} err");
     }
+  }
+
+  #[test]
+  fn parse_imported_cookies_keeps_parent_domain_session_cookies() {
+    // Regression (AiInSync fork fix, 2026-12-09): Google sign-in cookies live
+    // on the parent domain ".google.com" while the Gemini service hosts are
+    // "gemini.google.com" / "accounts.google.com". The old one-directional
+    // domain check dropped every parent-domain cookie, so a complete,
+    // valid cookie export still left the account signed out after import.
+    let now: i64 = 1_767_000_000;
+    let future = now + 30 * 86_400;
+    let allowed = vec!["accounts.google.com".to_string()];
+    let netscape = [
+      format!(".google.com\tTRUE\t/\tFALSE\t{future}\tSID\tsidval"),
+      format!(".google.com\tTRUE\t/\tTRUE\t{future}\t__Secure-1PSID\tpsidval"),
+      format!("accounts.google.com\tFALSE\t/\tTRUE\t{future}\t__Host-GAPS\tgapsval"),
+      format!("gemini.google.com\tFALSE\t/\tTRUE\t{future}\tOSID\tosidval"),
+      format!(".evil.com\tTRUE\t/\tFALSE\t{future}\tBAD\tbadval"),
+      format!(".com\tTRUE\t/\tFALSE\t{future}\tBAD2\tbad2val"),
+      format!(".google.com.evil.com\tTRUE\t/\tFALSE\t{future}\tBAD3\tbad3val"),
+    ]
+    .join("\n");
+    let specs = parse_imported_cookies(&netscape, "gemini.google.com", &allowed, now).unwrap();
+    let names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
+    assert!(names.contains(&"SID"));
+    assert!(names.contains(&"__Secure-1PSID"));
+    assert!(names.contains(&"__Host-GAPS"));
+    assert!(names.contains(&"OSID"));
+    assert!(!names.contains(&"BAD"));
+    assert!(!names.contains(&"BAD2"));
+    assert!(!names.contains(&"BAD3"));
+    let sid = specs.iter().find(|s| s.name == "SID").unwrap();
+    assert_eq!(sid.domain, ".google.com");
+
+    // JSON import: a dotless domain flagged hostOnly=false is a domain
+    // cookie and must be widened, not dropped or made host-only.
+    let json = r#"[{"name":"NID","value":"v2","domain":"google.com","hostOnly":false,"path":"/","secure":true,"httpOnly":true,"expirationDate":1999999999}]"#;
+    let specs = parse_imported_cookies(json, "gemini.google.com", &allowed, now).unwrap();
+    assert_eq!(specs.len(), 1);
+    assert_eq!(specs[0].domain, ".google.com");
   }
 }
